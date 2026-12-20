@@ -4,6 +4,27 @@ import { mockEvents } from '../data/mockData';
 
 // --------------- Helpers ---------------
 
+export const RETIRED_BUG_HUNT_EVENT_ID = '3e886f07-b451-4e99-a073-1dca31eb3a28';
+
+/** Identify retired BUG HUNT event records whose external registration workflow is permanently disabled. */
+export function isRetiredEvent(
+  eventOrId?: Pick<Event, 'id' | 'slug' | 'title' | 'name'> | Partial<Event> | string | null
+): boolean {
+  if (!eventOrId) return false;
+  if (typeof eventOrId === 'string') {
+    const normalized = eventOrId.trim().toLowerCase();
+    return normalized === RETIRED_BUG_HUNT_EVENT_ID || normalized.startsWith('bug-hunt');
+  }
+  const id = (eventOrId.id || '').trim().toLowerCase();
+  const slug = (eventOrId.slug || '').trim().toLowerCase();
+  const title = (eventOrId.title || eventOrId.name || '').trim();
+  return (
+    id === RETIRED_BUG_HUNT_EVENT_ID ||
+    slug.startsWith('bug-hunt') ||
+    /\bbug\s*hunt\b/i.test(title)
+  );
+}
+
 /** Check if a date string (YYYY-MM-DD or ISO) is before today's local date. */
 export function isEventDateInPast(dateStr?: string | null): boolean {
   if (!dateStr) return false;
@@ -39,19 +60,13 @@ function mapRow(row: Record<string, unknown>): Event {
   const eventDate = row.event_date ? String(row.event_date).split('T')[0] : '';
   const regDeadline = row.registration_deadline ? String(row.registration_deadline).split('T')[0] : null;
   const rawStatus = (row.status as Event['status']) || 'upcoming';
-  const effectiveStatus = getEffectiveEventStatus(rawStatus, eventDate);
-  const isPast = effectiveStatus === 'completed' || effectiveStatus === 'cancelled';
-
-  // If status in Supabase is still 'upcoming' or 'ongoing' but the date has passed,
-  // attempt a silent background sync so the DB stays up to date
-  if (isSupabaseConfigured && row.id && rawStatus !== 'completed' && effectiveStatus === 'completed') {
-    Promise.resolve(
-      supabase
-        .from('events')
-        .update({ status: 'completed', registration_enabled: false })
-        .eq('id', row.id as string)
-    ).catch(() => {});
-  }
+  const retired = isRetiredEvent({
+    id: row.id as string,
+    slug: (row.slug as string) || '',
+    title: (row.title as string) || '',
+  });
+  const effectiveStatus = retired ? 'completed' : getEffectiveEventStatus(rawStatus, eventDate);
+  const isPast = retired || effectiveStatus === 'completed' || effectiveStatus === 'cancelled';
 
   return {
     id: row.id as string,
@@ -294,6 +309,11 @@ export async function updateEvent(
   if (eventData.registrationEnabled !== undefined) payload.registration_enabled = eventData.registrationEnabled;
   if (eventData.status !== undefined) payload.status = eventData.status;
 
+  if (isRetiredEvent({ id, title: eventData.title || eventData.name, slug: eventData.slug })) {
+    payload.status = 'completed';
+    payload.registration_enabled = false;
+  }
+
   if (!isSupabaseConfigured) {
     const idx = mockEvents.findIndex(e => e.id === id || e.slug === id);
     if (idx !== -1) {
@@ -371,10 +391,4 @@ export async function deleteEvent(id: string): Promise<void> {
     }
     throw new Error(error.message);
   }
-}
-
-export async function getRegistrationCount(eventId: string): Promise<number> {
-  const { data, error } = await supabase.rpc('get_registration_count', { p_event_id: eventId });
-  if (error) return 0;
-  return data as number;
 }

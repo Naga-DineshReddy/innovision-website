@@ -6,6 +6,7 @@ import type { Event, RegistrationMember } from '../types';
 import { Input, Select } from './ui/Input';
 import Button from './ui/Button';
 import * as registrationService from '../services/registrations';
+import { isRetiredEvent } from '../services/events';
 
 interface RegistrationFormProps {
   event: Event;
@@ -87,6 +88,10 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRetiredEvent(event)) {
+      toast.error('Registration for BUG HUNT has been permanently retired.');
+      return;
+    }
     if (!validate()) return;
 
     setSubmitting(true);

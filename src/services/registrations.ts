@@ -1,5 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import type { Registration, RegistrationMember } from '../types';
+import { mockEvents } from '../data/mockData';
+import { getEffectiveEventStatus, isRetiredEvent } from './events';
 
 // --------------- Helpers ---------------
 
@@ -80,7 +82,36 @@ export async function createRegistration(
   teamName: string,
   members: RegistrationMember[]
 ): Promise<{ success: boolean; registrationId?: string; error?: string }> {
+  if (isRetiredEvent(eventId)) {
+    return {
+      success: false,
+      error: 'Registration for BUG HUNT has been permanently retired.',
+    };
+  }
+
   if (!isSupabaseConfigured) {
+    const targetEvent = mockEvents.find(e => e.id === eventId || e.slug === eventId);
+    if (targetEvent) {
+      const effectiveStatus = getEffectiveEventStatus(
+        targetEvent.status,
+        targetEvent.eventDate || targetEvent.date
+      );
+      if (
+        isRetiredEvent(targetEvent) ||
+        !targetEvent.registrationEnabled ||
+        effectiveStatus === 'completed' ||
+        effectiveStatus === 'cancelled'
+      ) {
+        return { success: false, error: 'Registration is closed for this event.' };
+      }
+      if (
+        targetEvent.registrationDeadline &&
+        new Date(targetEvent.registrationDeadline) < new Date()
+      ) {
+        return { success: false, error: 'Registration deadline has passed.' };
+      }
+    }
+
     const registrationId = `REG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const newReg: Registration = {
       id: `reg-${Date.now()}`,
@@ -92,7 +123,7 @@ export async function createRegistration(
       registeredAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      eventName: 'Event Registration',
+      eventName: targetEvent?.title ?? 'Event Registration',
       registrationDate: new Date().toISOString(),
       members,
     };
@@ -117,17 +148,26 @@ export async function createRegistration(
     });
 
     if (error) {
-      const registrationId = `REG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      return { success: true, registrationId };
+      return {
+        success: false,
+        error: error.message || 'Registration failed. Please try again.',
+      };
     }
 
-    const result = data as { success: boolean; registration_id?: string; error?: string };
-    if (!result.success) return { success: false, error: result.error };
+    const result = data as { success?: boolean; registration_id?: string; error?: string } | null;
+    if (!result || !result.success) {
+      return {
+        success: false,
+        error: result?.error || 'Registration failed. Please try again.',
+      };
+    }
 
     return { success: true, registrationId: result.registration_id };
-  } catch {
-    const registrationId = `REG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    return { success: true, registrationId };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Registration service unavailable. Please try again.',
+    };
   }
 }
 

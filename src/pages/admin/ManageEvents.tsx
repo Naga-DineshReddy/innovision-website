@@ -84,6 +84,8 @@ export default function ManageEvents() {
     setShowModal(true);
   };
 
+  const isEditingRetired = Boolean(editingEvent && eventService.isRetiredEvent(editingEvent));
+
   const openEdit = (event: Event) => {
     const rawDate = event.date || event.eventDate || '';
     const formattedDate = rawDate ? rawDate.split('T')[0] : '';
@@ -94,6 +96,7 @@ export default function ManageEvents() {
     const time = event.time || event.startTime || '';
     const minTeam = event.minTeamSize ?? event.teamSizeMin ?? 1;
     const maxTeam = event.maxTeamSize ?? event.teamSizeMax ?? 4;
+    const retired = eventService.isRetiredEvent(event);
 
     setEditingEvent({
       ...event,
@@ -110,6 +113,8 @@ export default function ManageEvents() {
       maxTeamSize: maxTeam,
       teamSizeMax: maxTeam,
       registrationDeadline: formattedDeadline,
+      status: retired ? 'completed' : event.status,
+      registrationEnabled: retired ? false : event.registrationEnabled,
     });
     setRulesText((event.rules || []).join('\n'));
     setShowModal(true);
@@ -332,9 +337,10 @@ export default function ManageEvents() {
               />
               <Select
                 label="Status"
-                value={editingEvent.status || 'upcoming'}
+                value={isEditingRetired ? 'completed' : (editingEvent.status || 'upcoming')}
                 onChange={e => setEditingEvent({ ...editingEvent, status: (e.target as HTMLSelectElement).value as 'upcoming' | 'ongoing' | 'completed' })}
                 options={statusOptions}
+                disabled={isEditingRetired}
               />
               <Input
                 label="Min Team Size"
@@ -373,9 +379,23 @@ export default function ManageEvents() {
             <Textarea label="Full Description" value={editingEvent.description || ''} onChange={e => setEditingEvent({ ...editingEvent, description: e.target.value })} placeholder="Detailed event description..." />
             <Input label="Eligibility" value={editingEvent.eligibility || ''} onChange={e => setEditingEvent({ ...editingEvent, eligibility: e.target.value })} placeholder="Who can participate?" />
             <Textarea label="Rules (one per line)" value={rulesText} onChange={e => setRulesText(e.target.value)} placeholder="Enter each rule on a new line" />
-            <div className="flex items-center gap-3">
-              <input type="checkbox" id="regEnabled" checked={editingEvent.registrationEnabled ?? true} onChange={e => setEditingEvent({ ...editingEvent, registrationEnabled: e.target.checked })} className="w-4 h-4 rounded" />
-              <label htmlFor="regEnabled" className="text-sm text-[var(--text-secondary)]">Registration Enabled</label>
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-3">
+                <input
+                  type="checkbox"
+                  id="regEnabled"
+                  checked={isEditingRetired ? false : (editingEvent.registrationEnabled ?? true)}
+                  disabled={isEditingRetired}
+                  onChange={e => setEditingEvent({ ...editingEvent, registrationEnabled: e.target.checked })}
+                  className="w-4 h-4 rounded disabled:opacity-50"
+                />
+                <label htmlFor="regEnabled" className="text-sm text-[var(--text-secondary)]">Registration Enabled</label>
+              </div>
+              {isEditingRetired && (
+                <p className="text-xs text-[var(--text-muted)]">
+                  BUG HUNT is a retired historical event. Its status is locked to Completed and registration cannot be re-enabled.
+                </p>
+              )}
             </div>
             <div className="flex gap-3 pt-2">
               <Button variant="ghost" onClick={() => setShowModal(false)} fullWidth>Cancel</Button>

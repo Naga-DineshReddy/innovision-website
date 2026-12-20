@@ -355,6 +355,20 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Event not found.');
   END IF;
 
+  IF v_event.id = '3e886f07-b451-4e99-a073-1dca31eb3a28'::uuid
+     OR v_event.slug ILIKE 'bug-hunt%'
+     OR v_event.title ILIKE '%bug hunt%' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Registration for BUG HUNT has been permanently retired.');
+  END IF;
+
+  IF v_event.status IN ('completed', 'cancelled') THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Registration is closed because this event has concluded or been cancelled.');
+  END IF;
+
+  IF v_event.event_date < CURRENT_DATE THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Registration is closed because the event date has already passed.');
+  END IF;
+
   IF NOT v_event.registration_enabled THEN
     RETURN jsonb_build_object('success', false, 'error', 'Registration is closed for this event.');
   END IF;

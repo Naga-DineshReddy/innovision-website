@@ -54,12 +54,15 @@ export default function EventDetails() {
     );
   }
 
-  const effectiveStatus = eventService.getEffectiveEventStatus(event.status, event.date || event.eventDate);
+  const isRetired = eventService.isRetiredEvent(event);
+  const effectiveStatus = isRetired
+    ? 'completed'
+    : eventService.getEffectiveEventStatus(event.status, event.date || event.eventDate);
   const isCompleted = effectiveStatus === 'completed' || effectiveStatus === 'cancelled';
   const isPastDeadline = event.registrationDeadline
     ? new Date(event.registrationDeadline) < new Date()
     : false;
-  const canRegister = event.registrationEnabled && !isPastDeadline && !isCompleted;
+  const canRegister = !isRetired && event.registrationEnabled && !isPastDeadline && !isCompleted;
 
   return (
     <>
@@ -205,17 +208,19 @@ export default function EventDetails() {
       </section>
 
       {/* Registration Modal */}
-      <Modal
-        isOpen={showRegModal}
-        onClose={() => setShowRegModal(false)}
-        title={`Register — ${event.name}`}
-        size="lg"
-      >
-        <RegistrationForm
-          event={event}
-          onCancel={() => setShowRegModal(false)}
-        />
-      </Modal>
+      {canRegister && (
+        <Modal
+          isOpen={showRegModal}
+          onClose={() => setShowRegModal(false)}
+          title={`Register — ${event.name}`}
+          size="lg"
+        >
+          <RegistrationForm
+            event={event}
+            onCancel={() => setShowRegModal(false)}
+          />
+        </Modal>
+      )}
     </>
   );
 }

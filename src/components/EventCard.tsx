@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Calendar, MapPin, Users, ArrowRight } from 'lucide-react';
 import type { Event } from '../types';
 import Badge from './ui/Badge';
-import { getEffectiveEventStatus } from '../services/events';
+import { getEffectiveEventStatus, isRetiredEvent } from '../services/events';
 
 interface EventCardProps {
   event: Event;
@@ -21,8 +21,11 @@ const categoryColors: Record<string, string> = {
 };
 
 export default function EventCard({ event, index }: EventCardProps) {
-  const effectiveStatus = getEffectiveEventStatus(event.status, event.date || event.eventDate);
-  const isPast = effectiveStatus === 'completed' || effectiveStatus === 'cancelled';
+  const isRetired = isRetiredEvent(event);
+  const effectiveStatus = isRetired
+    ? 'completed'
+    : getEffectiveEventStatus(event.status, event.date || event.eventDate);
+  const isPast = isRetired || effectiveStatus === 'completed' || effectiveStatus === 'cancelled';
 
   const statusColors: Record<Event['status'], string> = {
     upcoming: 'bg-green-500/20 text-green-400',

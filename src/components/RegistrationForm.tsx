@@ -39,11 +39,15 @@ const years = [
 ];
 
 export default function RegistrationForm({ event, onCancel }: RegistrationFormProps) {
+  const initialCount = Math.max(1, event.minTeamSize || 1);
   const [teamName, setTeamName] = useState('');
-  const [members, setMembers] = useState<RegistrationMember[]>([{ ...emptyMember }]);
+  const [members, setMembers] = useState<RegistrationMember[]>(() =>
+    Array.from({ length: initialCount }, () => ({ ...emptyMember }))
+  );
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [regId, setRegId] = useState('');
+  const [submitError, setSubmitError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const addMember = () => {
@@ -62,20 +66,43 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
     const updated = [...members];
     updated[index] = { ...updated[index], [field]: value };
     setMembers(updated);
+    if (submitError) setSubmitError('');
   };
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
+    const seenEmails = new Set<string>();
+    const seenRolls = new Set<string>();
 
     if (!teamName.trim() && event.maxTeamSize > 1) {
       newErrors.teamName = 'Team name is required';
     }
 
     members.forEach((m, i) => {
-      if (!m.fullName.trim()) newErrors[`member-${i}-name`] = 'Name is required';
-      if (!m.rollNumber.trim()) newErrors[`member-${i}-roll`] = 'Roll number is required';
-      if (!m.email.trim() || !/\S+@\S+\.\S+/.test(m.email)) newErrors[`member-${i}-email`] = 'Valid email is required';
-      if (!m.phone.trim() || m.phone.length < 10) newErrors[`member-${i}-phone`] = 'Valid phone number is required';
+      const normalized = registrationService.normalizeRegistrationMember(m);
+      const cleanDigits = normalized.phone.replace(/\D/g, '');
+
+      if (!normalized.fullName) newErrors[`member-${i}-name`] = 'Name is required';
+
+      if (!normalized.rollNumber) {
+        newErrors[`member-${i}-roll`] = 'Roll number is required';
+      } else if (seenRolls.has(normalized.rollNumber)) {
+        newErrors[`member-${i}-roll`] = 'Duplicate roll number within the same team';
+      } else {
+        seenRolls.add(normalized.rollNumber);
+      }
+
+      if (!normalized.email || !/\S+@\S+\.\S+/.test(normalized.email)) {
+        newErrors[`member-${i}-email`] = 'Valid email is required';
+      } else if (seenEmails.has(normalized.email)) {
+        newErrors[`member-${i}-email`] = 'Duplicate email within the same team';
+      } else {
+        seenEmails.add(normalized.email);
+      }
+
+      if (!cleanDigits || cleanDigits.length < 10) {
+        newErrors[`member-${i}-phone`] = 'Valid phone number is required';
+      }
     });
 
     if (members.length < event.minTeamSize) {
@@ -88,24 +115,32 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError('');
     if (isRetiredEvent(event)) {
-      toast.error('Registration for BUG HUNT has been permanently retired.');
+      const msg = 'Registration for BUG HUNT has been permanently retired.';
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (!validate()) return;
 
     setSubmitting(true);
     try {
-      const finalTeamName = event.maxTeamSize === 1 ? `Solo — ${members[0].fullName}` : teamName;
+      const normalizedMembers = members.map(registrationService.normalizeRegistrationMember);
+      const finalTeamName = event.maxTeamSize === 1
+        ? `Solo — ${normalizedMembers[0].fullName}`
+        : teamName.trim();
 
       const result = await registrationService.createRegistration(
         event.id,
         finalTeamName,
-        members
+        normalizedMembers
       );
 
       if (!result.success) {
-        toast.error(result.error || 'Registration failed');
+        const msg = result.error || 'Registration failed';
+        setSubmitError(msg);
+        toast.error(msg);
         return;
       }
 
@@ -113,7 +148,9 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
       setSubmitted(true);
       toast.success('Registration successful!');
     } catch (err) {
-      toast.error('Registration failed. Please try again.');
+      const msg = 'Registration failed. Please try again.';
+      setSubmitError(msg);
+      toast.error(msg);
       console.error('Registration error:', err);
     } finally {
       setSubmitting(false);
@@ -162,7 +199,10 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
         <Input
           label="Team Name"
           value={teamName}
-          onChange={(e) => setTeamName(e.target.value)}
+          onChange={(e) => {
+            setTeamName(e.target.value);
+            if (submitError) setSubmitError('');
+          }}
           placeholder="Enter your team name"
           error={errors.teamName}
         />
@@ -245,6 +285,12 @@ export default function RegistrationForm({ event, onCancel }: RegistrationFormPr
 
       {errors.general && (
         <p className="text-sm text-red-400 text-center">{errors.general}</p>
+      )}
+
+      {submitError && (
+        <div role="alert" className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-sm text-red-400 text-center">
+          {submitError}
+        </div>
       )}
 
       <div className="flex gap-3 pt-2">

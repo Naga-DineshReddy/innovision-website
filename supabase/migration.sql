@@ -347,6 +347,8 @@ DECLARE
   v_member jsonb;
   v_member_idx integer := 0;
   v_team_size integer;
+  v_email text;
+  v_roll text;
 BEGIN
   -- Validate event exists and is accepting registrations
   SELECT * INTO v_event FROM public.events WHERE id = p_event_id;
@@ -385,26 +387,37 @@ BEGIN
       format('Team size must be between %s and %s.', v_event.team_size_min, v_event.team_size_max));
   END IF;
 
-  -- Check for duplicate registrations (same event + same email or roll)
+  -- Check for duplicate registrations (strictly scoped to p_event_id, normalized email / roll number)
   FOR v_member IN SELECT * FROM jsonb_array_elements(p_members) LOOP
-    IF EXISTS (
+    v_email := LOWER(NULLIF(TRIM(COALESCE(v_member->>'email', '')), ''));
+    v_roll  := LOWER(NULLIF(TRIM(COALESCE(v_member->>'roll_number', '')), ''));
+
+    IF v_email IS NOT NULL AND EXISTS (
       SELECT 1 FROM public.registration_members rm
       JOIN public.registrations r ON r.id = rm.registration_id
       WHERE r.event_id = p_event_id
         AND r.status != 'cancelled'
-        AND (
-          (rm.email = v_member->>'email' AND v_member->>'email' != '')
-          OR (rm.roll_number = v_member->>'roll_number' AND v_member->>'roll_number' != '')
-        )
+        AND LOWER(NULLIF(TRIM(rm.email), '')) = v_email
     ) THEN
       RETURN jsonb_build_object('success', false, 'error',
-        format('Member "%s" is already registered for this event.', v_member->>'full_name'));
+        format('Member "%s" is already registered for this event with this email.', TRIM(COALESCE(v_member->>'full_name', ''))));
+    END IF;
+
+    IF v_roll IS NOT NULL AND EXISTS (
+      SELECT 1 FROM public.registration_members rm
+      JOIN public.registrations r ON r.id = rm.registration_id
+      WHERE r.event_id = p_event_id
+        AND r.status != 'cancelled'
+        AND LOWER(NULLIF(TRIM(rm.roll_number), '')) = v_roll
+    ) THEN
+      RETURN jsonb_build_object('success', false, 'error',
+        format('Member "%s" is already registered for this event with this roll number.', TRIM(COALESCE(v_member->>'full_name', ''))));
     END IF;
   END LOOP;
 
   -- Create registration
   INSERT INTO public.registrations (event_id, team_name, team_size, status)
-  VALUES (p_event_id, p_team_name, v_team_size, 'pending')
+  VALUES (p_event_id, TRIM(COALESCE(p_team_name, '')), v_team_size, 'pending')
   RETURNING id, registration_id INTO v_reg_id, v_reg_display_id;
 
   -- Create members
@@ -414,12 +427,12 @@ BEGIN
       registration_id, full_name, roll_number, email, phone, department, year, member_number
     ) VALUES (
       v_reg_id,
-      v_member->>'full_name',
-      COALESCE(v_member->>'roll_number', ''),
-      COALESCE(v_member->>'email', ''),
-      COALESCE(v_member->>'phone', ''),
-      COALESCE(v_member->>'department', ''),
-      COALESCE(v_member->>'year', ''),
+      TRIM(COALESCE(v_member->>'full_name', '')),
+      UPPER(TRIM(COALESCE(v_member->>'roll_number', ''))),
+      LOWER(TRIM(COALESCE(v_member->>'email', ''))),
+      regexp_replace(TRIM(COALESCE(v_member->>'phone', '')), '[\s()-]+', '', 'g'),
+      TRIM(COALESCE(v_member->>'department', '')),
+      TRIM(COALESCE(v_member->>'year', '')),
       v_member_idx
     );
   END LOOP;

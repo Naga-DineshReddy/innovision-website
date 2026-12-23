@@ -5,6 +5,30 @@ import { getEffectiveEventStatus, isRetiredEvent } from './events';
 
 // --------------- Helpers ---------------
 
+export function normalizeEmail(email?: string): string {
+  return (email ?? '').trim().toLowerCase();
+}
+
+export function normalizeRollNumber(rollNumber?: string): string {
+  return (rollNumber ?? '').trim().toUpperCase();
+}
+
+export function normalizePhone(phone?: string): string {
+  return (phone ?? '').replace(/[\s()-]+/g, '').trim();
+}
+
+export function normalizeRegistrationMember(member: RegistrationMember): RegistrationMember {
+  return {
+    ...member,
+    fullName: (member.fullName ?? '').trim(),
+    rollNumber: normalizeRollNumber(member.rollNumber),
+    email: normalizeEmail(member.email),
+    phone: normalizePhone(member.phone),
+    department: (member.department ?? '').trim(),
+    year: (member.year ?? '').trim(),
+  };
+}
+
 const mockRegistrations: Registration[] = [
   {
     id: 'reg-1',
@@ -82,7 +106,15 @@ export async function createRegistration(
   teamName: string,
   members: RegistrationMember[]
 ): Promise<{ success: boolean; registrationId?: string; error?: string }> {
-  if (isRetiredEvent(eventId)) {
+  const cleanEventId = (eventId ?? '').trim();
+  const cleanTeamName = (teamName ?? '').trim();
+  const normalizedMembers = members.map(normalizeRegistrationMember);
+
+  if (!cleanEventId) {
+    return { success: false, error: 'Invalid event selected.' };
+  }
+
+  if (isRetiredEvent(cleanEventId)) {
     return {
       success: false,
       error: 'Registration for BUG HUNT has been permanently retired.',
@@ -90,7 +122,7 @@ export async function createRegistration(
   }
 
   if (!isSupabaseConfigured) {
-    const targetEvent = mockEvents.find(e => e.id === eventId || e.slug === eventId);
+    const targetEvent = mockEvents.find(e => e.id === cleanEventId || e.slug === cleanEventId);
     if (targetEvent) {
       const effectiveStatus = getEffectiveEventStatus(
         targetEvent.status,
@@ -112,26 +144,44 @@ export async function createRegistration(
       }
     }
 
+    const duplicateMember = normalizedMembers.find(member =>
+      mockRegistrations.some(reg =>
+        reg.eventId === cleanEventId &&
+        reg.status !== 'cancelled' &&
+        reg.members.some(existing =>
+          (member.email !== '' && normalizeEmail(existing.email) === member.email) ||
+          (member.rollNumber !== '' && normalizeRollNumber(existing.rollNumber) === member.rollNumber)
+        )
+      )
+    );
+
+    if (duplicateMember) {
+      return {
+        success: false,
+        error: `Member "${duplicateMember.fullName}" is already registered for this event.`,
+      };
+    }
+
     const registrationId = `REG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const newReg: Registration = {
       id: `reg-${Date.now()}`,
       registrationId,
-      eventId,
-      teamName,
-      teamSize: members.length,
+      eventId: cleanEventId,
+      teamName: cleanTeamName,
+      teamSize: normalizedMembers.length,
       status: 'confirmed',
       registeredAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       eventName: targetEvent?.title ?? 'Event Registration',
       registrationDate: new Date().toISOString(),
-      members,
+      members: normalizedMembers,
     };
     mockRegistrations.unshift(newReg);
     return { success: true, registrationId };
   }
 
-  const membersJson = members.map(m => ({
+  const membersJson = normalizedMembers.map(m => ({
     full_name: m.fullName,
     roll_number: m.rollNumber,
     email: m.email,
@@ -142,8 +192,8 @@ export async function createRegistration(
 
   try {
     const { data, error } = await supabase.rpc('create_registration', {
-      p_event_id: eventId,
-      p_team_name: teamName,
+      p_event_id: cleanEventId,
+      p_team_name: cleanTeamName,
       p_members: membersJson,
     });
 

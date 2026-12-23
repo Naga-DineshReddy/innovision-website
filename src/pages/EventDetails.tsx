@@ -14,7 +14,7 @@ export default function EventDetails() {
   const { id } = useParams<{ id: string }>();
   const [event, setEvent] = useState<Event | null>(null);
   const [loading, setLoading] = useState(true);
-  const [showRegModal, setShowRegModal] = useState(false);
+  const [modalEventId, setModalEventId] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -187,7 +187,7 @@ export default function EventDetails() {
 
                 {/* Register Button */}
                 {canRegister ? (
-                  <Button onClick={() => setShowRegModal(true)} fullWidth size="lg">
+                  <Button onClick={() => setModalEventId(event.id)} fullWidth size="lg">
                     Register Now
                   </Button>
                 ) : (
@@ -210,14 +210,15 @@ export default function EventDetails() {
       {/* Registration Modal */}
       {canRegister && (
         <Modal
-          isOpen={showRegModal}
-          onClose={() => setShowRegModal(false)}
+          isOpen={modalEventId === event.id}
+          onClose={() => setModalEventId(null)}
           title={`Register — ${event.name}`}
           size="lg"
         >
           <RegistrationForm
+            key={event.id}
             event={event}
-            onCancel={() => setShowRegModal(false)}
+            onCancel={() => setModalEventId(null)}
           />
         </Modal>
       )}
